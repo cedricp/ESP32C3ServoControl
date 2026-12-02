@@ -571,9 +571,12 @@ void servo_update_task(void *pvParameters)
         }
 
         // Apply motor thermal protection based on ESC temperature
-        // rx_data.us_values[DEFAULT_CHANNEL_THROTTLE] = apply_motor_thermal_protection(rx_data.us_values[DEFAULT_CHANNEL_THROTTLE]);
+        if (sysdata.use_esc_temp)
+        {
+            rx_data.us_values[DEFAULT_CHANNEL_THROTTLE] = apply_motor_thermal_protection(rx_data.us_values[DEFAULT_CHANNEL_THROTTLE]);
+        }
         
-        if (sysdata.crash_g_threshold > 0.0){
+        if (gyro_data.valid && sysdata.crash_g_threshold > 0.0){
             // Shock detection and motor safety: if a shock is detected, cut the motors to prevent further damage
             rx_data.us_values[DEFAULT_CHANNEL_THROTTLE] = process_motor_safety(rx_data.us_values[DEFAULT_CHANNEL_THROTTLE], shock_detector(&gyro_data));
         }
