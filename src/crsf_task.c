@@ -20,7 +20,9 @@ IRAM_ATTR void get_servo_data(servo_data_t *data)
     {
         *data = g_servo_data;
         xSemaphoreGive(g_crsf_mutex);
+        return;
     }
+    data->valid = false;
 }
 
 static inline uint16_t __attribute__((always_inline)) crsf_get_channel(int ch, const uint8_t *payload)

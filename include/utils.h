@@ -95,6 +95,7 @@ struct system_data_t {
     float       crash_g_threshold;
     float       level_mode_gain;
     float       tpa_value;
+    bool        use_esc_temp;
     volatile uint32_t esc_temperature;
     volatile int16_t  gyro_temperature;
     volatile int32_t gyro_calibrated;
@@ -136,7 +137,7 @@ inline float __attribute__((always_inline)) fast_fabsf(float x)
         float f;
         uint32_t i;
     } conv = {x};
-    conv.i &= 0x7FFFFFFF; // Force le bit de signe à 0
+    conv.i &= 0x7FFFFFFF; // Force sign bit to 0
     return conv.f;
 }
 

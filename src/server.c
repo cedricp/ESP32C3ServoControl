@@ -146,9 +146,12 @@ esp_err_t config_post_handler(httpd_req_t *req)
         sysdata.invert_accel[2] = item->valueint;
 
     item = cJSON_GetObjectItem(json, "crash_threshold");
-    if (item)
-        sysdata.crash_g_threshold = item->valuedouble * item->valuedouble;
-
+    if (item){
+        if (item->valuedouble < 0.0f)
+            sysdata.crash_g_threshold = -1.f;
+        else
+            sysdata.crash_g_threshold = item->valuedouble * item->valuedouble;
+    }
     item = cJSON_GetObjectItem(json, "tpa");
     if (item)
         sysdata.tpa_value = item->valuedouble;
@@ -255,6 +258,10 @@ esp_err_t config_postpwm_handler(httpd_req_t *req)
     if (item && NUM_PWM_OUPUTS > 4)
         sysdata.ouput_mapping[5] = item->valueint;
 
+
+    item = cJSON_GetObjectItem(json, "esc_temp");
+    if (item)
+        sysdata.use_esc_temp = item->valueint;
 
     item = cJSON_GetObjectItem(json, "invert0");
     if (item)
@@ -370,8 +377,10 @@ esp_err_t config_get_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(json, "invertax", sysdata.invert_accel[0]);
     cJSON_AddBoolToObject(json, "invertay", sysdata.invert_accel[1]);
     cJSON_AddBoolToObject(json, "invertaz", sysdata.invert_accel[2]);
+    cJSON_AddBoolToObject(json, "esc_temp", sysdata.use_esc_temp);
 
-    cJSON_AddNumberToObject(json, "crash_threshold", sqrtf(sysdata.crash_g_threshold));
+    float crash_threshold = (sysdata.crash_g_threshold < 0.0f) ? -1.0f : sqrtf(sysdata.crash_g_threshold);
+    cJSON_AddNumberToObject(json, "crash_threshold", crash_threshold);
 
     cJSON_AddNumberToObject(json, "motor_magnets", sysdata.motor_magnets_count);
     cJSON_AddNumberToObject(json, "tpa", sysdata.tpa_value);
@@ -458,14 +467,14 @@ static esp_err_t rtinfo_handler(httpd_req_t *req)
     cJSON_AddNumberToObject(root, "ch2", g_servo_data.norm_values[1]);
     cJSON_AddNumberToObject(root, "ch3", g_servo_data.norm_values[2]);
     cJSON_AddNumberToObject(root, "ch4", g_servo_data.norm_values[3]);
-    cJSON_AddNumberToObject(root, "ch5", g_servo_data.norm_values[5]);
-    cJSON_AddNumberToObject(root, "ch6", g_servo_data.norm_values[6]);
-    cJSON_AddNumberToObject(root, "ch7", g_servo_data.norm_values[7]);
-    cJSON_AddNumberToObject(root, "ch8", g_servo_data.norm_values[8]);
-    cJSON_AddNumberToObject(root, "ch9", g_servo_data.norm_values[9]);
-    cJSON_AddNumberToObject(root, "ch10", g_servo_data.norm_values[10]);
-    cJSON_AddNumberToObject(root, "ch11", g_servo_data.norm_values[11]);
-    cJSON_AddNumberToObject(root, "ch12", g_servo_data.norm_values[12]);
+    cJSON_AddNumberToObject(root, "ch5", g_servo_data.norm_values[4]);
+    cJSON_AddNumberToObject(root, "ch6", g_servo_data.norm_values[5]);
+    cJSON_AddNumberToObject(root, "ch7", g_servo_data.norm_values[6]);
+    cJSON_AddNumberToObject(root, "ch8", g_servo_data.norm_values[7]);
+    cJSON_AddNumberToObject(root, "ch9", g_servo_data.norm_values[8]);
+    cJSON_AddNumberToObject(root, "ch10", g_servo_data.norm_values[9]);
+    cJSON_AddNumberToObject(root, "ch11", g_servo_data.norm_values[10]);
+    cJSON_AddNumberToObject(root, "ch12", g_servo_data.norm_values[11]);
 
     const char *json_response = cJSON_PrintUnformatted(root);
 

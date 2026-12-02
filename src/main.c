@@ -57,7 +57,8 @@ struct system_data_t sysdata = {
     .esc_temperature = 0,
     .gyro_temperature = 0,
     .gyro_calibrated = 0,
-    .gyrotask_launched = 0
+    .gyrotask_launched = 0,
+    .use_esc_temp = true
 };  
 
 TaskHandle_t servo_task_handle     = NULL;
@@ -191,6 +192,7 @@ void save_pwm_config()
     nvs_save_struct("pwm_invert",    sysdata.invert_channel, sizeof(sysdata.invert_channel));
     nvs_save_struct("pwm_failsafe",  sysdata.failsafe_us,    sizeof(sysdata.failsafe_us));
     nvs_save_struct("magnets_count", &sysdata.motor_magnets_count, sizeof(sysdata.motor_magnets_count));
+    nvs_save_struct("esc_temp",      &sysdata.use_esc_temp, sizeof(sysdata.use_esc_temp));
 }
 
 void load_pwm_config()
@@ -199,6 +201,7 @@ void load_pwm_config()
     nvs_load_struct("pwm_invert",    sysdata.invert_channel, sizeof(sysdata.invert_channel));
     nvs_load_struct("pwm_failsafe",  sysdata.failsafe_us,    sizeof(sysdata.failsafe_us));
     nvs_load_struct("magnets_count", &sysdata.motor_magnets_count, sizeof(sysdata.motor_magnets_count));
+    nvs_load_struct("esc_temp",      &sysdata.use_esc_temp, sizeof(sysdata.use_esc_temp));
 }
 
 void load_attitude_config()
@@ -385,9 +388,9 @@ static inline bool shock_detector(gyro_data_t* gyro_data)
 
     const float jerk_factor = (d_ax * d_ax) + (d_ay * d_ay) + (d_az * d_az);
 
-    const float gyro_sq = (gyro_data->ax * gyro_data->ax) + 
-                          (gyro_data->ay * gyro_data->ay) + 
-                          (gyro_data->az * gyro_data->az);
+    const float gyro_sq = (gyro_data->rot_x * gyro_data->rot_x) + 
+                          (gyro_data->rot_y * gyro_data->rot_y) + 
+                          (gyro_data->rot_z * gyro_data->rot_z);
 
     return (jerk_factor > sysdata.crash_g_threshold) || (jerk_factor > (sysdata.crash_g_threshold * 0.4f) && gyro_sq > (480.0f*480.0f));
 }
@@ -568,10 +571,12 @@ void servo_update_task(void *pvParameters)
         }
 
         // Apply motor thermal protection based on ESC temperature
-        rx_data.us_values[DEFAULT_CHANNEL_THROTTLE] = apply_motor_thermal_protection(rx_data.us_values[DEFAULT_CHANNEL_THROTTLE]);
+        // rx_data.us_values[DEFAULT_CHANNEL_THROTTLE] = apply_motor_thermal_protection(rx_data.us_values[DEFAULT_CHANNEL_THROTTLE]);
         
-        // Check ESC temperature and apply thermal protection if necessary
-        rx_data.us_values[DEFAULT_CHANNEL_THROTTLE] = process_motor_safety(rx_data.us_values[DEFAULT_CHANNEL_THROTTLE], shock_detector(&gyro_data));
+        if (sysdata.crash_g_threshold > 0.0){
+            // Shock detection and motor safety: if a shock is detected, cut the motors to prevent further damage
+            rx_data.us_values[DEFAULT_CHANNEL_THROTTLE] = process_motor_safety(rx_data.us_values[DEFAULT_CHANNEL_THROTTLE], shock_detector(&gyro_data));
+        }
 
         if (!sysdata.elrs_armed)
         {

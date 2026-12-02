@@ -45,7 +45,7 @@ typedef struct __attribute__((packed)) {
 } ubx_nav_posllh_t;
 
 typedef struct {
-    uint8_t  temperature;       // °C
+    int8_t   temperature;       // °C
     uint32_t voltage_mv;        // cVolts
     uint32_t current_ma;        // cAmpères
     uint16_t mah;               // mAh

@@ -12,9 +12,9 @@
 
 extern struct system_data_t sysdata;
 
-static int64_t last_gps_frame_time  = 0;
-static int64_t last_esc_frame_time  = 0;
-static battery_type_t g_battery_type = BATTERY_UNKNOWN;
+static battery_type_t       g_battery_type = BATTERY_UNKNOWN;
+static esc_telemetry_t      g_esc_telemetry_data = {0};
+static crsf_telemetry_gps_t g_crsf_gps_data = {0};
 
 #define KISS_FRAME_SIZE 10
 
@@ -55,87 +55,31 @@ static void switch_uart_rx_pin(gpio_num_t new_rx_pin, int rate)
     uart_enable_rx_intr(GPS_UART_PORT);
 }
 
-static void gps_set_rate(uint16_t rate_ms) {
-    uint8_t cfg_rate_msg[] = {
-        0xB5, 0x62,         // Sync chars
-        0x06, 0x08,         // Class: CFG, ID: RATE
-        0x06, 0x00,         // Payload length (6 bytes)
-        
-        // Payload
-        (uint8_t)(rate_ms & 0xFF),        // measRate (low byte)
-        (uint8_t)((rate_ms >> 8) & 0xFF), // measRate (high byte)
-        0x01, 0x00,                       // navRate = 1
-        0x00, 0x00,                       // timeRef = 0 (UTC)
-        
-        0x00, 0x00          // Emplacement Checksum CK_A, CK_B
-    };
-
-    // Calcul du checksum UBX sur la classe, l'ID, la longueur et le payload (du byte 2 au byte 11)
-    uint8_t CK_A = 0, CK_B = 0;
-    for (int i = 2; i < 12; i++) {
-        update_checksum(cfg_rate_msg[i], &CK_A, &CK_B);
-    }
-
-    cfg_rate_msg[12] = CK_A;
-    cfg_rate_msg[13] = CK_B;
-
-    uart_wait_tx_done(GPS_UART_PORT, pdMS_TO_TICKS(100));
-
-    // Envoi de la commande de configuration via l'UART
-    uart_write_bytes(GPS_UART_PORT, (const char *)cfg_rate_msg, sizeof(cfg_rate_msg));
-}
-
 static void process_esc()
 {
     uint8_t rx_buffer[64];
-    esc_telemetry_t esc_telemetry_data;
+    esc_telemetry_t esc_data = {0};
 
     switch_uart_rx_pin(ESC_RX_GPIO, ESC_BITRATE);
     gpio_set_pull_mode(ESC_RX_GPIO, GPIO_PULLUP_ONLY);
 
-    while(1)
+    int len = uart_read_bytes(GPS_UART_PORT, rx_buffer, sizeof(rx_buffer), pdMS_TO_TICKS(50));
+    
+    if (len >= KISS_FRAME_SIZE) 
     {
-        int len = uart_read_bytes(GPS_UART_PORT, rx_buffer, sizeof(rx_buffer), pdMS_TO_TICKS(50));
-        
-        if (len > 0) 
+        for (int i = 0; i <= len - KISS_FRAME_SIZE; i++) 
         {
-            for (int i = 0; i <= len - KISS_FRAME_SIZE; i++) 
+            if (parse_kiss_frame(&rx_buffer[i], &esc_data)) 
             {
-                if (parse_kiss_frame(&rx_buffer[i], &esc_telemetry_data)) 
-                {
-                    int64_t current_time = esp_timer_get_time();
-                    if (current_time - last_esc_frame_time > 100000) // 100ms
-                    {
-                        uint8_t battery_percentage = 0;
-                        if (g_battery_type == BATTERY_UNKNOWN)
-                        {
-                            g_battery_type = identify_battery_type(esc_telemetry_data.voltage_mv);
-                        }
-                        else
-                        {
-                            battery_percentage = get_battery_percentage(g_battery_type, esc_telemetry_data.voltage_mv);
-                        }
-                        
-                        crsf_send_battery_packet(esc_telemetry_data.voltage_mv / 100, 
-                                                 esc_telemetry_data.current_ma / 100, 
-                                                 esc_telemetry_data.mah, 
-                                                 battery_percentage);
-                        crsf_send_temp(esc_telemetry_data.temperature * 10, 1);
-                        crsf_send_rpm(esc_telemetry_data.erpm / (sysdata.motor_magnets_count / 2));
-                        
-                        last_esc_frame_time = current_time;
-                        sysdata.esc_temperature = esc_telemetry_data.temperature;
-                        return;
-                    }
+                if (esc_data.current_ma != 0 || esc_data.voltage_mv > 30000){
+                    // bad frame, ignore it (Some frames are not valid due to GPS/ESC UART cross-talk)
+                    // My ESC doesn't report current, I'll have to find a better way to detect bad frames. For now, just ignore them if current is 0.
+                    continue;
                 }
+                // Validate the ESC telemetry data and update the global variable
+                memcpy(&g_esc_telemetry_data, &esc_data, sizeof(esc_telemetry_t));
+                return;
             }
-        }
-        else
-        {
-            crsf_send_battery_packet(0, 0, 0, 0);
-            crsf_send_temp(0, 1);
-            crsf_send_rpm(0);
-            break;
         }
     }
 }
@@ -153,8 +97,7 @@ static void process_gps()
     uint8_t payload_buf[UBX_NAV_PVT_LEN];
     uint8_t CK_A = 0, CK_B = 0;
     uint8_t rec_CK_A = 0, rec_CK_B = 0;
-    crsf_telemetry_gps_t crsf_gps_data;
-    memset(&crsf_gps_data, 0, sizeof(crsf_telemetry_gps_t));
+    memset(&g_crsf_gps_data, 0, sizeof(crsf_telemetry_gps_t));
 
     switch_uart_rx_pin(GPS_RX_PIN, GPS_BAUD_RATE);
     while (1)
@@ -239,11 +182,7 @@ static void process_gps()
                     //        msg_id, pvt_data.lat / 1e7, pvt_data.lon / 1e7,
                     //        pvt_data.height / 1000.0, pvt_data.fixType, pvt_data.numSV);
 
-                    if (esp_timer_get_time() - last_gps_frame_time > 100000) {
-                        forward_gps_to_elrs(&pvt_data, &crsf_gps_data);
-                        crsf_send_gps_packet(&crsf_gps_data);
-                        last_gps_frame_time = esp_timer_get_time();
-                    }
+                    forward_gps_to_elrs(&pvt_data, &g_crsf_gps_data);
                 }
                 return;
         }
@@ -262,17 +201,6 @@ const char* flightmode_to_str(int flightmode_id) {
     }
 }
 
-static void process_attitude()
-{
-    crsf_send_attitude((int16_t)(deg_to_rad(sysdata.attitude.pitch_deg + sysdata.attitude_correction_rp[1]) * 10000.0f),
-                       (int16_t)(deg_to_rad(sysdata.attitude.roll_deg  + sysdata.attitude_correction_rp[0]) * 10000.0f),
-                       (int16_t)(deg_to_rad(sysdata.attitude.yaw_deg) * 10000.0f));
-}
-
-static void process_gyro_temperature()
-{
-    crsf_send_temp(sysdata.gyro_temperature, 0);
-}
 
 void telemetry_task(void *pvParameters)
 {
@@ -286,8 +214,32 @@ void telemetry_task(void *pvParameters)
         {
             const char *flightmode_str = flightmode_to_str(sysdata.flightmode);
             crsf_send_flightmode(flightmode_str);
-            process_attitude();
-            process_gyro_temperature();
+            crsf_send_temp(sysdata.gyro_temperature, 0);
+
+            crsf_send_attitude((int16_t)(deg_to_rad(sysdata.attitude.pitch_deg + sysdata.attitude_correction_rp[1]) * 10000.0f),
+                    (int16_t)(deg_to_rad(sysdata.attitude.roll_deg  + sysdata.attitude_correction_rp[0]) * 10000.0f),
+                    (int16_t)(deg_to_rad(sysdata.attitude.yaw_deg) * 10000.0f));
+
+            uint8_t battery_percentage = 0;
+            if (g_battery_type == BATTERY_UNKNOWN)
+            {
+                g_battery_type = identify_battery_type(g_esc_telemetry_data.voltage_mv);
+            }
+            else
+            {
+                battery_percentage = get_battery_percentage(g_battery_type, g_esc_telemetry_data.voltage_mv);
+            }
+            
+            crsf_send_battery_packet(g_esc_telemetry_data.voltage_mv / 100, 
+                                     g_esc_telemetry_data.current_ma / 100, 
+                                     g_esc_telemetry_data.mah, 
+                                     battery_percentage);
+
+            crsf_send_temp(g_esc_telemetry_data.temperature * 10, 1);
+            crsf_send_rpm(g_esc_telemetry_data.erpm / (sysdata.motor_magnets_count / 2));
+            crsf_send_gps_packet(&g_crsf_gps_data);
+            
+            sysdata.esc_temperature = g_esc_telemetry_data.temperature;
             
             chrono_start(&chrono);
         }

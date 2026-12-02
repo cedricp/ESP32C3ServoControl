@@ -170,7 +170,9 @@ IRAM_ATTR void get_gyro_data(gyro_data_t *data)
     if (xSemaphoreTake(g_gyro_mutex, pdMS_TO_TICKS(5)) == pdTRUE) {
         *data = g_gyro_data;
         xSemaphoreGive(g_gyro_mutex);
+        return;
     }
+    data->valid = false;
 }
 
 static bool mpu_calibrate_gyro(int16_t *gyro_offsets)

@@ -204,6 +204,12 @@
         <input type="range" id="motor_magnets" min="0" max="20" step="1" value="14">
     </div>
 
+    <div class="card">
+        <h2>ESC temperature control</h2>
+        <div class="control-label"><span>Enable motor slow down if ESC becomes hot</span></div>
+        <input type="checkbox" id="esc_temp">
+    </div>
+
     <header>
         <h1>PWM Outputs</h1>
     </header>
@@ -539,11 +545,14 @@
             invert2: document.getElementById('invert_channel2').checked,
             invert3: document.getElementById('invert_channel3').checked,
             invert4: document.getElementById('invert_channel4').checked,
+            esc_temp: document.getElementById('esc_temp').checked,
             failsafe0: parseInt(document.getElementById('failsafe0').value),
             failsafe1: parseInt(document.getElementById('failsafe1').value),
             failsafe2: parseInt(document.getElementById('failsafe2').value),
             failsafe3: parseInt(document.getElementById('failsafe3').value),
             failsafe4: parseInt(document.getElementById('failsafe4').value),
+            motor_magnets: parseInt(document.getElementById('motor_magnets').value),
+            
         };
 
         fetch('/api/configpwm', {

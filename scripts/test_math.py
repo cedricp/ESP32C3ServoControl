@@ -45,13 +45,37 @@ def fast_atan2(y: float, x: float) -> float:
 
     return -angle if y < 0.0 else angle
 
+def generate_crc8_table(poly: int = 0x07) -> list[int]:
+    table: list[int] = []
+    for byte in range(256):
+        crc = byte
+        for _ in range(8):
+            if crc & 0x80:
+                crc = ((crc << 1) ^ poly) & 0xFF
+            else:
+                crc = (crc << 1) & 0xFF
+        table.append(crc)
+    return table
+
+
+def format_c_array(table: list[int], name: str = "crc8_0x07_tab", cols: int = 16) -> str:
+    lines = [f"const uint8_t {name}[256] = {{"]
+    for i in range(0, len(table), cols):
+        chunk = ", ".join(f"0x{val:02X}" for val in table[i : i + cols])
+        comma = "," if i + cols < len(table) else ""
+        lines.append(f"    {chunk}{comma}")
+    lines.append("};")
+    return "\n".join(lines)
 
 # for i in range(0,10):
 #     a = fast_atan2(1,i)
 #     b = math.atan2(1,i)
 #     print(abs(a-b))
 
-for i in range (1, 100):
-    a = fast_inv_sqrtf(i)
-    b = 1.0 / math.sqrt(i)
-    print(a,b)
+# for i in range (1, 100):
+#     a = fast_inv_sqrtf(i)
+#     b = 1.0 / math.sqrt(i)
+#     print(a,b)
+
+tab = generate_crc8_table(0xd5)
+print(format_c_array(tab))
